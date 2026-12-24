@@ -44,12 +44,92 @@ with `with_*` methods.
 
 `sh:resultMessage` values are held by `ResultMessages`. They must be
 `xsd:string`, `rdf:langString`, `rdf:dirLangString` or `rdf:HTML` literals, and
-no two may share a language tag (compared case-insensitively; untagged messages
-share one slot), following the SHACL 1.2 recommendation.
+the same literal appears once.
+
+Two messages may share a language tag. SHACL 1.2 Core says there "should not
+be two values with the same language tag", but it also requires results to have
+"exactly these messages" that their shape declares. A shape with two messages
+in one language therefore gives its results both, and the model accepts them.
+`ResultMessages::for_language` returns the first message in a language.
 
 `sh:detail` nests further results. Nesting is limited to
 `ValidationResult::MAX_DETAIL_DEPTH` levels, and details do not decide
 `sh:conforms`.
+
+## Your own term type
+
+`ValidationReport<T>`, `ValidationResult<T>`, `ShapeAssignment<T>` and
+`ShapeAssignments<T>` default to `rdf_structural_model::Term`. An application
+with its own RDF terms implements `ReportTerm` for its term type and names the
+types it uses for path predicates, source shapes and messages. `ShapeTerm` and
+`MessageTerm` answer what the constructors and decoders must check: whether a
+term can identify a shape, and a message's datatype and language tag.
+
+The model never asks a term for its text. A term type can therefore hold a
+reference to a very large literal that is stored elsewhere:
+
+```rust
+use iri_rfc3987::Iri;
+use shacl_report_model::{
+    ConformanceDisallows, MessageTerm, ReportTerm, Severity, ShapeTerm, ValidationReport,
+    ValidationResult,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum MyTerm {
+    Iri(Iri<String>),
+    Text(String),
+    StoredLiteral { digest: [u8; 32], datatype: Iri<String> },
+}
+
+impl ReportTerm for MyTerm {
+    type Iri = Iri<String>;
+    type Shape = Self;
+    type Message = Self;
+}
+
+impl ShapeTerm for MyTerm {
+    fn is_iri_or_blank_node(&self) -> bool {
+        matches!(self, Self::Iri(_))
+    }
+}
+
+impl MessageTerm for MyTerm {
+    fn message_datatype(&self) -> Option<&str> {
+        match self {
+            Self::Iri(_) => None,
+            Self::Text(_) => Some("http://www.w3.org/2001/XMLSchema#string"),
+            Self::StoredLiteral { datatype, .. } => Some(datatype.as_str()),
+        }
+    }
+
+    fn message_language(&self) -> Option<&str> {
+        None
+    }
+}
+
+let iri = |text: &str| -> Iri<String> { Iri::parse(text).unwrap().into() };
+let result = ValidationResult::new(
+    MyTerm::Iri(iri("https://example.org/report.pdf")),
+    Severity::Violation,
+    iri("http://www.w3.org/ns/shacl#DatatypeConstraintComponent"),
+)
+.with_value(MyTerm::StoredLiteral {
+    digest: [7; 32],
+    datatype: iri("https://example.org/pdf"),
+})
+.try_with_source_shape(MyTerm::Iri(iri("https://example.org/DocumentShape")))
+.unwrap()
+.try_with_message(MyTerm::Text("not a text document".to_owned()))
+.unwrap();
+assert!(result.clone().try_with_source_shape(MyTerm::Text("x".to_owned())).is_err());
+
+let report = ValidationReport::new(vec![result], ConformanceDisallows::Default);
+assert!(!report.conforms());
+```
+
+Rust does not apply the default term type when an expression contains no term.
+Write `<ValidationReport>::new(vec![], ...)` or annotate the variable there.
 
 ## Shape assignments
 

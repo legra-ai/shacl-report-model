@@ -1,10 +1,10 @@
 //! Validation results (`sh:ValidationResult`).
 
 use iri_rfc3987::Iri;
-use rdf_structural_model::{Literal, Subject, Term};
+use rdf_structural_model::{Subject, Term};
 use shacl_structural_model::{Severity, ShaclPath};
 
-use crate::{ReportModelError, ResultMessages};
+use crate::{ReportModelError, ReportTerm, ResultMessages, ShapeTerm};
 
 /// One SHACL validation result.
 ///
@@ -14,28 +14,53 @@ use crate::{ReportModelError, ResultMessages};
 /// `sh:value`, `sh:sourceShape` and `sh:sourceConstraint` are `Option`s, so
 /// "at most one" holds by construction. `sh:detail` results nest at most
 /// [`ValidationResult::MAX_DETAIL_DEPTH`] levels.
+///
+/// `T` is the RDF term type; see [`ReportTerm`] for using another one than
+/// [`rdf_structural_model::Term`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(try_from = "ResultRecord")]
-pub struct ValidationResult {
-    focus_node: Term,
+#[serde(
+    try_from = "ResultRecord<T>",
+    bound(
+        serialize = "T: ReportTerm + serde::Serialize, T::Iri: serde::Serialize, \
+                     T::Shape: serde::Serialize, T::Message: serde::Serialize",
+        deserialize = "T: ReportTerm + serde::Deserialize<'de>, \
+                       T::Iri: serde::Deserialize<'de>, T::Shape: serde::Deserialize<'de>, \
+                       T::Message: serde::Deserialize<'de>"
+    )
+)]
+pub struct ValidationResult<T: ReportTerm = Term> {
+    focus_node: T,
     result_severity: Severity,
     source_constraint_component: Iri<String>,
-    result_path: Option<ShaclPath>,
-    value: Option<Term>,
-    source_shape: Option<Subject>,
-    source_constraint: Option<Term>,
-    result_messages: ResultMessages,
-    details: Vec<ValidationResult>,
+    result_path: Option<ShaclPath<T::Iri>>,
+    value: Option<T>,
+    source_shape: Option<T::Shape>,
+    source_constraint: Option<T>,
+    result_messages: ResultMessages<T::Message>,
+    details: Vec<ValidationResult<T>>,
 }
 
-impl ValidationResult {
-    /// The deepest accepted chain of `sh:detail` results below a result.
-    pub const MAX_DETAIL_DEPTH: usize = 32;
+/// The deepest accepted chain of `sh:detail` results, for every term type.
+const MAX_DETAIL_DEPTH: usize = 32;
 
+impl ValidationResult {
+    /// The deepest accepted chain of `sh:detail` results below a result, for
+    /// every term type.
+    pub const MAX_DETAIL_DEPTH: usize = MAX_DETAIL_DEPTH;
+
+    /// Set `sh:sourceShape`, an IRI or blank node.
+    #[must_use]
+    pub fn with_source_shape(mut self, shape: Subject) -> Self {
+        self.source_shape = Some(shape);
+        self
+    }
+}
+
+impl<T: ReportTerm> ValidationResult<T> {
     /// Build a result from its mandatory properties.
     #[must_use]
     pub const fn new(
-        focus_node: Term,
+        focus_node: T,
         result_severity: Severity,
         source_constraint_component: Iri<String>,
     ) -> Self {
@@ -54,35 +79,42 @@ impl ValidationResult {
 
     /// Set `sh:resultPath`.
     #[must_use]
-    pub fn with_result_path(mut self, path: ShaclPath) -> Self {
+    pub fn with_result_path(mut self, path: ShaclPath<T::Iri>) -> Self {
         self.result_path = Some(path);
         self
     }
 
     /// Set `sh:value`.
     #[must_use]
-    pub fn with_value(mut self, value: Term) -> Self {
+    pub fn with_value(mut self, value: T) -> Self {
         self.value = Some(value);
         self
     }
 
-    /// Set `sh:sourceShape`, an IRI or blank node.
-    #[must_use]
-    pub fn with_source_shape(mut self, shape: Subject) -> Self {
+    /// Set `sh:sourceShape` from a term that may not identify a shape.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReportModelError::SourceShapeKind`] unless the term is an IRI
+    /// or blank node.
+    pub fn try_with_source_shape(mut self, shape: T::Shape) -> Result<Self, ReportModelError> {
+        if !shape.is_iri_or_blank_node() {
+            return Err(ReportModelError::SourceShapeKind);
+        }
         self.source_shape = Some(shape);
-        self
+        Ok(self)
     }
 
     /// Set `sh:sourceConstraint`.
     #[must_use]
-    pub fn with_source_constraint(mut self, constraint: Term) -> Self {
+    pub fn with_source_constraint(mut self, constraint: T) -> Self {
         self.source_constraint = Some(constraint);
         self
     }
 
     /// Replace the `sh:resultMessage` values.
     #[must_use]
-    pub fn with_messages(mut self, messages: ResultMessages) -> Self {
+    pub fn with_messages(mut self, messages: ResultMessages<T::Message>) -> Self {
         self.result_messages = messages;
         self
     }
@@ -92,7 +124,7 @@ impl ValidationResult {
     /// # Errors
     ///
     /// As for [`ResultMessages::try_push`].
-    pub fn try_with_message(mut self, message: Literal) -> Result<Self, ReportModelError> {
+    pub fn try_with_message(mut self, message: T::Message) -> Result<Self, ReportModelError> {
         self.result_messages.try_push(message)?;
         Ok(self)
     }
@@ -104,9 +136,9 @@ impl ValidationResult {
     /// Returns [`ReportModelError::DetailTooDeep`] if the nesting would exceed
     /// [`ValidationResult::MAX_DETAIL_DEPTH`].
     pub fn try_with_detail(mut self, detail: Self) -> Result<Self, ReportModelError> {
-        if detail.detail_depth() + 1 > Self::MAX_DETAIL_DEPTH {
+        if detail.detail_depth() + 1 > MAX_DETAIL_DEPTH {
             return Err(ReportModelError::DetailTooDeep {
-                limit: Self::MAX_DETAIL_DEPTH,
+                limit: MAX_DETAIL_DEPTH,
             });
         }
         self.details.push(detail);
@@ -115,7 +147,7 @@ impl ValidationResult {
 
     /// `sh:focusNode`.
     #[must_use]
-    pub const fn focus_node(&self) -> &Term {
+    pub const fn focus_node(&self) -> &T {
         &self.focus_node
     }
 
@@ -133,31 +165,31 @@ impl ValidationResult {
 
     /// `sh:resultPath`.
     #[must_use]
-    pub const fn result_path(&self) -> Option<&ShaclPath> {
+    pub const fn result_path(&self) -> Option<&ShaclPath<T::Iri>> {
         self.result_path.as_ref()
     }
 
     /// `sh:value`.
     #[must_use]
-    pub const fn value(&self) -> Option<&Term> {
+    pub const fn value(&self) -> Option<&T> {
         self.value.as_ref()
     }
 
     /// `sh:sourceShape`.
     #[must_use]
-    pub const fn source_shape(&self) -> Option<&Subject> {
+    pub const fn source_shape(&self) -> Option<&T::Shape> {
         self.source_shape.as_ref()
     }
 
     /// `sh:sourceConstraint`.
     #[must_use]
-    pub const fn source_constraint(&self) -> Option<&Term> {
+    pub const fn source_constraint(&self) -> Option<&T> {
         self.source_constraint.as_ref()
     }
 
     /// `sh:resultMessage`.
     #[must_use]
-    pub const fn result_messages(&self) -> &ResultMessages {
+    pub const fn result_messages(&self) -> &ResultMessages<T::Message> {
         &self.result_messages
     }
 
@@ -180,23 +212,29 @@ impl ValidationResult {
 
 /// The unchecked wire form of [`ValidationResult`].
 #[derive(serde::Deserialize)]
-#[serde(rename = "ValidationResult", deny_unknown_fields)]
-struct ResultRecord {
-    focus_node: Term,
+#[serde(
+    rename = "ValidationResult",
+    deny_unknown_fields,
+    bound(deserialize = "T: ReportTerm + serde::Deserialize<'de>, \
+                       T::Iri: serde::Deserialize<'de>, T::Shape: serde::Deserialize<'de>, \
+                       T::Message: serde::Deserialize<'de>")
+)]
+struct ResultRecord<T: ReportTerm> {
+    focus_node: T,
     result_severity: Severity,
     source_constraint_component: Iri<String>,
-    result_path: Option<ShaclPath>,
-    value: Option<Term>,
-    source_shape: Option<Subject>,
-    source_constraint: Option<Term>,
-    result_messages: ResultMessages,
-    details: Vec<ValidationResult>,
+    result_path: Option<ShaclPath<T::Iri>>,
+    value: Option<T>,
+    source_shape: Option<T::Shape>,
+    source_constraint: Option<T>,
+    result_messages: ResultMessages<T::Message>,
+    details: Vec<ValidationResult<T>>,
 }
 
-impl TryFrom<ResultRecord> for ValidationResult {
+impl<T: ReportTerm> TryFrom<ResultRecord<T>> for ValidationResult<T> {
     type Error = ReportModelError;
 
-    fn try_from(record: ResultRecord) -> Result<Self, Self::Error> {
+    fn try_from(record: ResultRecord<T>) -> Result<Self, Self::Error> {
         let mut result = Self::new(
             record.focus_node,
             record.result_severity,
@@ -204,9 +242,11 @@ impl TryFrom<ResultRecord> for ValidationResult {
         );
         result.result_path = record.result_path;
         result.value = record.value;
-        result.source_shape = record.source_shape;
         result.source_constraint = record.source_constraint;
         result.result_messages = record.result_messages;
+        if let Some(shape) = record.source_shape {
+            result = result.try_with_source_shape(shape)?;
+        }
         record
             .details
             .into_iter()

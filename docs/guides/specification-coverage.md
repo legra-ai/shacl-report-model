@@ -15,7 +15,7 @@ W3C certificate.
 Baselines:
 
 - [SHACL 1.0 Recommendation](https://www.w3.org/TR/shacl/), Part A (Core) and Part B (SHACL-SPARQL), 20 July 2017.
-- [SHACL 1.2 Core editor's draft](https://w3c.github.io/data-shapes/shacl12-core/), read 18 December 2026, and its [vocabulary](https://w3c.github.io/data-shapes/shacl12-vocabularies/shacl.ttl). The draft's section numbers are generated in the browser, so 1.2 rows cite section titles.
+- [SHACL 1.2 Core editor's draft](https://w3c.github.io/data-shapes/shacl12-core/), read 18 December 2026 (message sections 24 December 2026), and its [vocabulary](https://w3c.github.io/data-shapes/shacl12-vocabularies/shacl.ttl). The draft's section numbers are generated in the browser, so 1.2 rows cite section titles.
 
 Shape declarations, including `sh:severity`, `sh:message` and the SHACL-AF
 `sh:resultAnnotation` declarations of SPARQL validators, are covered by
@@ -61,10 +61,10 @@ work a validator must do.
 | `sh:focusNode` | 3.6.2.1 | Represented | `ValidationResult::focus_node` | Any RDF term, including 1.2 triple terms. |
 | `sh:resultPath` | 3.6.2.2 | Represented | `ValidationResult::result_path`, `ShaclPath` | Well-formed by construction of the shared path type. |
 | `sh:value` | 3.6.2.3 | Represented | `ValidationResult::value` | At most one. |
-| `sh:sourceShape` | 3.6.2.4 | Represented | `ValidationResult::source_shape` | IRI or blank node. |
+| `sh:sourceShape` | 3.6.2.4 | Represented | `ValidationResult::source_shape`, `ShapeTerm`, `tests/custom_terms.rs` | IRI or blank node, for every term type. |
 | `sh:sourceConstraintComponent` | 3.6.2.5 | Represented | `ValidationResult::source_constraint_component` | |
 | `sh:detail` | 3.6.2.6 | Represented | `ValidationResult::details`, `tests/invariants.rs` | Depth bounded by `MAX_DETAIL_DEPTH`. |
-| `sh:resultMessage` | 3.6.2.7 | Represented | `ResultMessages`, `tests/invariants.rs` | |
+| `sh:resultMessage` | 3.6.2.7 | Represented | `ResultMessages`, `MessageTerm`, `tests/invariants.rs`, `tests/custom_terms.rs` | |
 | `sh:resultSeverity` | 3.6.2.8 | Represented | `ValidationResult::result_severity`, `Severity` | |
 | `sh:Severity`, `sh:Violation`, `sh:Warning`, `sh:Info` as result severities | 2.1.4 | Represented | `Severity`, `tests/conformance.rs` | Reused from `shacl-structural-model`. |
 | Choosing which results a validation produces | 3.6, 4 | Boundary | `ValidationResult` | Validators evaluate the shapes. |
@@ -86,7 +86,7 @@ work a validator must do.
 | `sh:conformanceDisallows`, explicit set | Conformance-Disallow Set | Represented | `ConformanceDisallows::explicit`, `tests/decode_rejection.rs` | Non-empty; any severity IRI. |
 | `sh:conforms` false for every disallowed result | Conforms (sh:conforms) | Represented | `ValidationReport::try_with_conforms`, `tests/decode_rejection.rs` | |
 | `sh:AbstractResult` | Validation Result (sh:ValidationResult) | Represented | `ValidationResult` | The draft's base class has one concrete subclass; its properties live on `ValidationResult`. |
-| One `sh:resultMessage` per language tag | Message (sh:resultMessage) | Represented | `ResultMessages::try_push`, `tests/invariants.rs` | Recommendation enforced. |
+| All `sh:message` values of the shape as `sh:resultMessage` | Declaring Messages for a Shape or Constraint | Represented | `ResultMessages::try_push`, `tests/invariants.rs` | Several messages may share a language tag: results have "exactly these messages", and one per language is only a "should". |
 | `sh:detail` linking abstract results | Details (sh:detail) | Represented | `ValidationResult::try_with_detail`, `tests/invariants.rs` | |
 | `sh:nodeAssignmentCount` | Node Assignment Count (sh:nodeAssignmentCount) | Represented | `ShapeAssignments::node_assignment_count`, `tests/decode_rejection.rs` | Equals the listed assignments when both are present. |
 | `sh:assignment` | Assignment (sh:assignment) | Represented | `ShapeAssignments::assignments`, `tests/invariants.rs` | Pairs are distinct. |

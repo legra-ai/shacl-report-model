@@ -70,7 +70,8 @@ fn declared_conforms_must_match_results() {
         }
     );
     assert!(
-        ValidationReport::try_with_conforms(false, vec![], ConformanceDisallows::Default).is_err()
+        <ValidationReport>::try_with_conforms(false, vec![], ConformanceDisallows::Default)
+            .is_err()
     );
     assert!(
         ValidationReport::try_with_conforms(

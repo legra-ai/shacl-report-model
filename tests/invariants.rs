@@ -10,25 +10,38 @@ use shacl_report_model::{
 };
 
 #[test]
-fn messages_reject_a_repeated_language_case_insensitively() {
+fn messages_may_share_a_language_tag() {
+    // A shape may declare several messages in one language, and SHACL 1.2 Core
+    // gives its results "exactly these messages".
     let upper = Literal::language_tagged("x", LanguageTag::try_new("EN".to_owned()).unwrap());
-    assert_eq!(
-        ResultMessages::try_new([english("a"), upper]),
-        Err(ReportModelError::DuplicateMessageLanguage {
-            language: Some("en".to_owned())
-        })
-    );
-    assert_eq!(
-        ResultMessages::try_new([Literal::string("a"), Literal::string("b")]),
-        Err(ReportModelError::DuplicateMessageLanguage { language: None })
-    );
+    let messages = ResultMessages::try_new([
+        english("a"),
+        upper,
+        Literal::string("b"),
+        Literal::string("c"),
+    ])
+    .unwrap();
+    assert_eq!(messages.as_slice().len(), 4);
+    assert_eq!(messages.for_language(Some("en")), Some(&english("a")));
+    assert_eq!(messages.for_language(None), Some(&Literal::string("b")));
+    assert_eq!(messages.for_language(Some("de")), None);
 }
 
 #[test]
-fn directional_message_shares_its_language_with_a_tagged_message() {
+fn directional_message_is_found_by_its_language() {
     let tag = LanguageTag::try_new("ar".to_owned()).unwrap();
     let directional = Literal::directional("x", tag.clone(), BaseDirection::Rtl);
-    assert!(ResultMessages::try_new([directional, Literal::language_tagged("y", tag)]).is_err());
+    let messages =
+        ResultMessages::try_new([directional.clone(), Literal::language_tagged("y", tag)]).unwrap();
+    assert_eq!(messages.for_language(Some("AR")), Some(&directional));
+}
+
+#[test]
+fn messages_reject_a_repeated_literal() {
+    assert_eq!(
+        ResultMessages::try_new([english("a"), english("a")]),
+        Err(ReportModelError::DuplicateMessage)
+    );
 }
 
 #[test]
@@ -47,7 +60,7 @@ fn messages_accept_string_and_html_datatypes_only() {
 #[test]
 fn try_push_leaves_messages_unchanged_on_error() {
     let mut messages = ResultMessages::try_new([english("a")]).unwrap();
-    assert!(messages.try_push(english("b")).is_err());
+    assert!(messages.try_push(english("a")).is_err());
     assert_eq!(messages.as_slice().len(), 1);
 }
 
@@ -83,10 +96,10 @@ fn assignments_reject_repeated_pairs_and_wrong_counts() {
     let listed = ShapeAssignments::listed(vec![pair], true).unwrap();
     assert_eq!(listed.node_assignment_count(), Some(1));
     assert_eq!(
-        ShapeAssignments::counted(7).node_assignment_count(),
+        <ShapeAssignments>::counted(7).node_assignment_count(),
         Some(7)
     );
-    assert_eq!(ShapeAssignments::counted(7).assignments().len(), 0);
+    assert_eq!(<ShapeAssignments>::counted(7).assignments().len(), 0);
 }
 
 #[test]
