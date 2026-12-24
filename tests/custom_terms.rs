@@ -118,6 +118,15 @@ fn stored_literals_stay_references_through_both_encodings() {
 }
 
 #[test]
+fn results_of_two_runs_combine_into_one_report() {
+    let mut results = report().into_results();
+    results.extend(report().into_results());
+    let combined = ValidationReport::new(results, ConformanceDisallows::Default);
+    assert_eq!(combined.results().len(), 2);
+    assert!(!combined.conforms());
+}
+
+#[test]
 fn literal_source_shapes_are_rejected() {
     for literal in [StoredTerm::Inline("x".to_owned()), stored(1, STRING, None)] {
         assert_eq!(

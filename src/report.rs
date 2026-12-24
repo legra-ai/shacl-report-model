@@ -99,6 +99,13 @@ impl<T: ReportTerm> ValidationReport<T> {
         &self.results
     }
 
+    /// Take the `sh:result` values out of the report, for example to combine the
+    /// results of several validation runs in one report.
+    #[must_use]
+    pub fn into_results(self) -> Vec<ValidationResult<T>> {
+        self.results
+    }
+
     /// The disallowed severity set.
     #[must_use]
     pub const fn conformance_disallows(&self) -> &ConformanceDisallows {
