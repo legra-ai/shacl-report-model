@@ -135,10 +135,10 @@ fn assignment_count_mismatch_and_duplicates_are_rejected() {
 }
 
 #[test]
-fn duplicate_message_languages_are_rejected() {
+fn repeated_messages_are_rejected() {
     let mut mirror = ResultMirror::new();
-    mirror.result_messages = vec![english("a"), english("b")];
-    rejected::<ValidationResult>(&mirror, "language tag");
+    mirror.result_messages = vec![english("a"), english("a")];
+    rejected::<ValidationResult>(&mirror, "sh:resultMessage");
 }
 
 #[test]

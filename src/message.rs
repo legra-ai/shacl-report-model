@@ -1,37 +1,60 @@
 //! Result messages (`sh:resultMessage`).
 
-use rdf_structural_model::{
-    Literal, LiteralFacets, RDF_DIR_LANG_STRING, RDF_LANG_STRING, XSD_STRING,
-};
+use rdf_structural_model::{Literal, RDF_DIR_LANG_STRING, RDF_LANG_STRING, XSD_STRING};
 
-use crate::{ReportModelError, vocabulary};
+use crate::{MessageTerm, ReportModelError, vocabulary};
 
 /// The `sh:resultMessage` values of one result.
 ///
-/// SHACL 1.2 Core: "While `sh:resultMessage` may have multiple values, there
-/// should not be two values with the same language tag." The model enforces
-/// that recommendation, treating messages without a tag as one language, and
-/// accepts the `sh:message` datatypes: `xsd:string`, `rdf:langString`,
-/// `rdf:dirLangString` and `rdf:HTML`. Tags compare case-insensitively.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(try_from = "Vec<Literal>", into = "Vec<Literal>")]
-pub struct ResultMessages(Vec<Literal>);
+/// Messages have one of the `sh:message` datatypes: `xsd:string`,
+/// `rdf:langString`, `rdf:dirLangString` or `rdf:HTML`. The same message
+/// appears once, because `sh:resultMessage` values are a set of RDF terms.
+///
+/// Several messages may share a language tag. SHACL 1.2 Core says "there
+/// should not be two values with the same language tag", but also that results
+/// have "exactly these messages" that their shape declares, copied "from the
+/// shapes graph into the results graph". A shape with two messages in one
+/// language therefore leads a conforming processor to such a result.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(
+    try_from = "Vec<M>",
+    into = "Vec<M>",
+    bound(
+        serialize = "M: MessageTerm + serde::Serialize",
+        deserialize = "M: MessageTerm + serde::Deserialize<'de>"
+    )
+)]
+pub struct ResultMessages<M = Literal>(Vec<M>);
 
-impl ResultMessages {
+impl<M> ResultMessages<M> {
     /// No messages.
     #[must_use]
     pub const fn new() -> Self {
         Self(Vec::new())
     }
 
+    /// The messages in insertion order.
+    #[must_use]
+    pub fn as_slice(&self) -> &[M] {
+        &self.0
+    }
+
+    /// Whether there are no messages.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl<M: MessageTerm> ResultMessages<M> {
     /// Check a list of messages.
     ///
     /// # Errors
     ///
     /// Returns [`ReportModelError::MessageDatatype`] for a literal of another
-    /// datatype and [`ReportModelError::DuplicateMessageLanguage`] when two
-    /// messages share a language tag.
-    pub fn try_new(messages: impl IntoIterator<Item = Literal>) -> Result<Self, ReportModelError> {
+    /// datatype, [`ReportModelError::MessageNotLiteral`] for another kind of
+    /// term and [`ReportModelError::DuplicateMessage`] for a repeated message.
+    pub fn try_new(messages: impl IntoIterator<Item = M>) -> Result<Self, ReportModelError> {
         let mut checked = Self::new();
         for message in messages {
             checked.try_push(message)?;
@@ -44,8 +67,10 @@ impl ResultMessages {
     /// # Errors
     ///
     /// As for [`ResultMessages::try_new`]; the list is unchanged on error.
-    pub fn try_push(&mut self, message: Literal) -> Result<(), ReportModelError> {
-        let datatype = message.metadata().datatype().as_str();
+    pub fn try_push(&mut self, message: M) -> Result<(), ReportModelError> {
+        let datatype = message
+            .message_datatype()
+            .ok_or(ReportModelError::MessageNotLiteral)?;
         if ![
             XSD_STRING,
             RDF_LANG_STRING,
@@ -58,58 +83,43 @@ impl ResultMessages {
                 datatype: datatype.to_owned(),
             });
         }
-        let language = language_of(&message);
-        if self
-            .0
-            .iter()
-            .any(|existing| language_of(existing) == language)
-        {
-            return Err(ReportModelError::DuplicateMessageLanguage { language });
+        if self.0.contains(&message) {
+            return Err(ReportModelError::DuplicateMessage);
         }
         self.0.push(message);
         Ok(())
     }
 
-    /// The messages in insertion order.
+    /// The first message with a language tag, compared case-insensitively, or
+    /// the first untagged message for `None`.
     #[must_use]
-    pub fn as_slice(&self) -> &[Literal] {
-        &self.0
-    }
-
-    /// Whether there are no messages.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// The message for a language tag, or the untagged message for `None`.
-    #[must_use]
-    pub fn for_language(&self, language: Option<&str>) -> Option<&Literal> {
-        let wanted = language.map(str::to_ascii_lowercase);
-        self.0.iter().find(|message| language_of(message) == wanted)
+    pub fn for_language(&self, language: Option<&str>) -> Option<&M> {
+        self.0
+            .iter()
+            .find(|message| match (message.message_language(), language) {
+                (Some(tag), Some(wanted)) => tag.eq_ignore_ascii_case(wanted),
+                (None, None) => true,
+                _ => false,
+            })
     }
 }
 
-/// The lower-cased language tag of a message, if any.
-fn language_of(message: &Literal) -> Option<String> {
-    match message.metadata().facets() {
-        LiteralFacets::None => None,
-        LiteralFacets::Language(tag) | LiteralFacets::Directional { language: tag, .. } => {
-            Some(tag.as_str().to_ascii_lowercase())
-        }
+impl<M> Default for ResultMessages<M> {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
-impl TryFrom<Vec<Literal>> for ResultMessages {
+impl<M: MessageTerm> TryFrom<Vec<M>> for ResultMessages<M> {
     type Error = ReportModelError;
 
-    fn try_from(messages: Vec<Literal>) -> Result<Self, Self::Error> {
+    fn try_from(messages: Vec<M>) -> Result<Self, Self::Error> {
         Self::try_new(messages)
     }
 }
 
-impl From<ResultMessages> for Vec<Literal> {
-    fn from(messages: ResultMessages) -> Self {
+impl<M> From<ResultMessages<M>> for Vec<M> {
+    fn from(messages: ResultMessages<M>) -> Self {
         messages.0
     }
 }

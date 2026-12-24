@@ -21,12 +21,15 @@ pub enum ReportModelError {
         /// The rejected datatype IRI.
         datatype: String,
     },
-    /// Two result messages share a language tag.
-    #[error("two sh:resultMessage values share the language tag {language:?}")]
-    DuplicateMessageLanguage {
-        /// The shared tag, or `None` for messages without a language tag.
-        language: Option<String>,
-    },
+    /// A result message is an IRI, blank node or triple term.
+    #[error("sh:resultMessage must be a literal")]
+    MessageNotLiteral,
+    /// The same result message is listed twice.
+    #[error("the same literal appears in two sh:resultMessage values")]
+    DuplicateMessage,
+    /// A source shape is a literal or triple term.
+    #[error("sh:sourceShape must be an IRI or blank node")]
+    SourceShapeKind,
     /// `sh:detail` results nest deeper than [`crate::ValidationResult::MAX_DETAIL_DEPTH`].
     #[error("sh:detail nesting exceeds the limit of {limit}")]
     DetailTooDeep {

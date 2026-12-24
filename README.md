@@ -13,6 +13,7 @@ set, shape assignments, data-graph conformance claims, and the SHACL activity
 and agent provenance classes. Severities, property paths and RDF terms are the
 types of [`shacl-structural-model`](https://crates.io/crates/shacl-structural-model)
 and [`rdf-structural-model`](https://crates.io/crates/rdf-structural-model).
+Applications with their own RDF terms can use those instead.
 
 It owns no RDF parser, graph store or validator. Constructors and decoding
 enforce the report's own invariants, such as `sh:conforms` agreeing with the
