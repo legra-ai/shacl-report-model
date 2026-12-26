@@ -343,9 +343,9 @@ dependencies = [
 
 [[package]]
 name = "shacl-structural-model"
-version = "6.5.29"
+version = "6.5.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b55cd523c8063735e3a26b4f1b5574a40900d9e64abd4972b22bd30be3f7a6f"
+checksum = "8f058282a3250449643d38c78fffac32d0d20d957aae6a43aba1223902ea208e"
 dependencies = [
  "borrow-or-share",
  "iri-rfc3987",
